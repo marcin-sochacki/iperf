@@ -566,6 +566,12 @@ iperf_strerror(int int_errno)
             snprintf(errstr, len, "server test duration expired");
             perr = 1;
             break;
+        case IEMMSGVALUE:
+            snprintf(errstr, len, "invalid sendmmsg/recvmmsg value (datagrams per call: 1-%d, time: 1 or more ms)", MAX_BURST);
+            break;
+        case IEMMSGCONFLICT:
+            snprintf(errstr, len, "--send-mmsg and --recv-mmsg are for UDP tests and cannot be used with -F or --gsro");
+            break;
         case IERVRSONLYSKIPRXCOPY:
             snprintf(errstr, len, "this OS does not support --skip-rx-copy");
             break;

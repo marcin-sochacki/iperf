@@ -36,6 +36,7 @@
 #include <string.h>
 #include <time.h>
 #include <getopt.h>
+#include <limits.h>
 #include <errno.h>
 #include <signal.h>
 #include <unistd.h>
@@ -1098,6 +1099,25 @@ iperf_parse_hostname(struct iperf_test *test, char *spec, char **p, char **p1) {
     }
 }
 
+#if defined(HAVE_UDP_MMSG)
+/* Value of an optional "=#" argument in the range 1..max, or -1 */
+static int
+parse_mmsg_value(const char *arg, int def, int max)
+{
+    char *end;
+    long value;
+
+    if (arg == NULL)
+        return def;
+    value = strtol(arg, &end, 10);
+    if (end == arg || *end != '\0' || value < 1 || value > max) {
+        i_errno = IEMMSGVALUE;
+        return -1;
+    }
+    return (int) value;
+}
+#endif /* HAVE_UDP_MMSG */
+
 int
 iperf_parse_arguments(struct iperf_test *test, int argc, char **argv)
 {
@@ -1192,6 +1212,12 @@ iperf_parse_arguments(struct iperf_test *test, int argc, char **argv)
         {"mptcp", no_argument, NULL, 'm'},
 #endif
         {"gsro", no_argument, NULL, OPT_GSRO},
+#if defined(HAVE_UDP_MMSG)
+        {"send-mmsg", optional_argument, NULL, OPT_SEND_MMSG},
+        {"recv-mmsg", optional_argument, NULL, OPT_RECV_MMSG},
+        {"recv-mmsg-wait-all", no_argument, NULL, OPT_RECV_MMSG_WAIT_ALL},
+        {"recv-mmsg-time", optional_argument, NULL, OPT_RECV_MMSG_TIME},
+#endif /* HAVE_UDP_MMSG */
         {"debug", optional_argument, NULL, 'd'},
         {"help", no_argument, NULL, 'h'},
         {NULL, 0, NULL, 0}
@@ -1805,6 +1831,26 @@ iperf_parse_arguments(struct iperf_test *test, int argc, char **argv)
 		test->settings->gso = 1;
 		test->settings->gro = 1;
                 break;
+#if defined(HAVE_UDP_MMSG)
+            case OPT_SEND_MMSG:
+                test->settings->send_mmsg = parse_mmsg_value(optarg, DEFAULT_MMSG, MAX_BURST);
+                if (test->settings->send_mmsg < 0)
+                    return -1;
+                break;
+            case OPT_RECV_MMSG:
+                test->settings->recv_mmsg = parse_mmsg_value(optarg, DEFAULT_MMSG, MAX_BURST);
+                if (test->settings->recv_mmsg < 0)
+                    return -1;
+                break;
+            case OPT_RECV_MMSG_WAIT_ALL:
+                test->settings->recv_mmsg_wait_all = 1;
+                break;
+            case OPT_RECV_MMSG_TIME:
+                test->settings->recv_mmsg_time = parse_mmsg_value(optarg, DEFAULT_MMSG_TIME, INT_MAX);
+                if (test->settings->recv_mmsg_time < 0)
+                    return -1;
+                break;
+#endif /* HAVE_UDP_MMSG */
 	    case 'h':
 		usage_long(stdout);
 		exit(0);
@@ -1826,6 +1872,18 @@ iperf_parse_arguments(struct iperf_test *test, int argc, char **argv)
     }
     if (test->role == 's' && gsro_flag) {
         i_errno = IECLIENTONLY;
+        return -1;
+    }
+
+    /* The other recvmmsg() options imply --recv-mmsg */
+    if ((test->settings->recv_mmsg_wait_all || test->settings->recv_mmsg_time) &&
+        !test->settings->recv_mmsg)
+        test->settings->recv_mmsg = DEFAULT_MMSG;
+    /* A server learns the protocol from the client, so only a client checks it */
+    if ((test->settings->send_mmsg || test->settings->recv_mmsg) &&
+        (gsro_flag || test->diskfile_name != NULL ||
+         (test->role == 'c' && test->protocol->id != Pudp))) {
+        i_errno = IEMMSGCONFLICT;
         return -1;
     }
 
@@ -2207,6 +2265,10 @@ iperf_send_mt(struct iperf_stream *sp)
     else
         multisend = 1;	/* nope */
 
+    /* One sendmmsg() call carries a batch, so a -b burst needs fewer calls */
+    if (test->settings->burst != 0 && iperf_udp_send_batch(sp) > 1)
+        multisend = (multisend + iperf_udp_send_batch(sp) - 1) / iperf_udp_send_batch(sp);
+
     /* Should bitrate throttle be checked for every send */
 #if defined(HAVE_CLOCK_NANOSLEEP) || defined(HAVE_NANOSLEEP)
     if (test->settings->rate != 0) {
@@ -2238,7 +2300,7 @@ iperf_send_mt(struct iperf_stream *sp)
         }
         test->bytes_sent += r;
         if (!sp->pending_size)
-            ++test->blocks_sent;
+            test->blocks_sent += iperf_udp_blocks(sp, r);
         if (throttle_check_per_message) {
             if (message_sent == 0)
                 iperf_time_now(&now);
@@ -2274,7 +2336,7 @@ iperf_recv_mt(struct iperf_stream *sp)
              */
             if (r > 0) {
 	        test->bytes_received += r;
-	        ++test->blocks_received;
+	        test->blocks_received += iperf_udp_blocks(sp, r);
             }
 
     return 0;
@@ -4940,6 +5002,7 @@ iperf_free_stream(struct iperf_stream *sp)
     struct iperf_interval_results *irp, *nirp;
 
     /* XXX: need to free interval list too! */
+    iperf_udp_free_mmsg(sp);
     munmap(sp->buffer, sp->test->settings->blksize);
     if (sp->buffer_fd >= 0) {
         close(sp->buffer_fd);
