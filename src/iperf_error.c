@@ -572,6 +572,13 @@ iperf_strerror(int int_errno)
         case IEMMSGCONFLICT:
             snprintf(errstr, len, "--send-mmsg and --recv-mmsg are for UDP tests and cannot be used with -F or --gsro");
             break;
+        case IERECVLOWAT:
+            snprintf(errstr, len, "--recvlowat is for TCP tests and takes a size of 0-%d bytes", MAX_TCP_BUFFER);
+            break;
+        case IESETRCVLOWAT:
+            snprintf(errstr, len, "unable to set the receive low-water mark (SO_RCVLOWAT)");
+            perr = 1;
+            break;
         case IERVRSONLYSKIPRXCOPY:
             snprintf(errstr, len, "this OS does not support --skip-rx-copy");
             break;

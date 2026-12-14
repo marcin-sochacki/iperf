@@ -263,6 +263,20 @@ complete.
 Implies
 .BR --recv-mmsg .
 .TP
+.BR --recvlowat [=\fI#\fR[KMG]]
+Set the receive low-water mark (SO_RCVLOWAT) of the TCP data sockets, so
+that a read waits until this many bytes have arrived.
+Without a value, or with 0, the block size
+.RB ( --length )
+is used.
+The option applies to the side it is given on: use it on the server for
+normal tests and on the client for reverse tests.
+The value is limited by the socket receive buffer (on QNX to a quarter of it),
+which can be enlarged with
+.BR --window .
+Data below the low-water mark that has not been read when the test ends is
+not counted.
+.TP
 .BR -d ", " --debug " "
 Emit debugging output.
 Primarily (perhaps exclusively) of use to developers.

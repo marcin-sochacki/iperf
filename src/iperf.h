@@ -204,6 +204,8 @@ struct iperf_settings
     int       recv_mmsg;            /* datagrams per recvmmsg(), 0: not used */
     int       recv_mmsg_wait_all;   /* wait until a batch is complete */
     int       recv_mmsg_time;       /* recvmmsg() timeout in ms, 0: none */
+    /* SO_RCVLOWAT of TCP data sockets of this process: 0: not set, -1: block size */
+    int       recvlowat;
 };
 
 struct iperf_test;

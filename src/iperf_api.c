@@ -1212,6 +1212,9 @@ iperf_parse_arguments(struct iperf_test *test, int argc, char **argv)
         {"mptcp", no_argument, NULL, 'm'},
 #endif
         {"gsro", no_argument, NULL, OPT_GSRO},
+#if defined(SO_RCVLOWAT)
+        {"recvlowat", optional_argument, NULL, OPT_RECVLOWAT},
+#endif /* SO_RCVLOWAT */
 #if defined(HAVE_UDP_MMSG)
         {"send-mmsg", optional_argument, NULL, OPT_SEND_MMSG},
         {"recv-mmsg", optional_argument, NULL, OPT_RECV_MMSG},
@@ -1851,6 +1854,23 @@ iperf_parse_arguments(struct iperf_test *test, int argc, char **argv)
                     return -1;
                 break;
 #endif /* HAVE_UDP_MMSG */
+#if defined(SO_RCVLOWAT)
+            case OPT_RECVLOWAT:
+                farg = 0;
+                if (optarg) {
+                    farg = unit_atof(optarg);
+                    if (i_errno != 0) {
+                        return -1;
+                    }
+                    if (farg < 0 || farg > (double) MAX_TCP_BUFFER) {
+                        i_errno = IERECVLOWAT;
+                        return -1;
+                    }
+                }
+                /* No value or 0 stands for the block size */
+                test->settings->recvlowat = (int) farg > 0 ? (int) farg : -1;
+                break;
+#endif /* SO_RCVLOWAT */
 	    case 'h':
 		usage_long(stdout);
 		exit(0);
@@ -1884,6 +1904,12 @@ iperf_parse_arguments(struct iperf_test *test, int argc, char **argv)
         (gsro_flag || test->diskfile_name != NULL ||
          (test->role == 'c' && test->protocol->id != Pudp))) {
         i_errno = IEMMSGCONFLICT;
+        return -1;
+    }
+
+    /* A server learns the protocol from the client, so only a client checks it */
+    if (test->settings->recvlowat && test->role == 'c' && test->protocol->id != Ptcp) {
+        i_errno = IERECVLOWAT;
         return -1;
     }
 

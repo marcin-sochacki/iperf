@@ -111,6 +111,7 @@ typedef atomic_uint_fast64_t atomic_iperf_size_t;
 #define OPT_RECV_MMSG 37
 #define OPT_RECV_MMSG_WAIT_ALL 38
 #define OPT_RECV_MMSG_TIME 39
+#define OPT_RECVLOWAT 40
 
 /* states */
 #define TEST_START 1
@@ -514,6 +515,8 @@ enum {
     IESERVERTESTDURATIONEXPIRED = 160, // Server test duration expired
     IEMMSGVALUE = 161,         // Invalid value of a sendmmsg()/recvmmsg() option
     IEMMSGCONFLICT = 162,      // sendmmsg()/recvmmsg() options need UDP and exclude -F and --gsro
+    IERECVLOWAT = 163,         // Invalid --recvlowat value, or --recvlowat without TCP
+    IESETRCVLOWAT = 164,       // Unable to set SO_RCVLOWAT (check perror)
     /* Stream errors */
     IECREATESTREAM = 200,   // Unable to create a new stream (check herror/perror)
     IEINITSTREAM = 201,     // Unable to initialize stream (check herror/perror)
