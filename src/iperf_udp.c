@@ -698,6 +698,48 @@ iperf_udp_buffercheck(struct iperf_test *test, int s)
     return rc;
 }
 
+/*
+ * Warn if a sendmmsg()/recvmmsg() batch does not fit in a socket buffer, as
+ * datagrams may then be lost.  Only a warning: the buffer sizes are unchanged.
+ */
+static void
+iperf_udp_batch_buffercheck(struct iperf_test *test, int s)
+{
+#if defined(HAVE_UDP_MMSG)
+    static const struct { int opt; const char *name; } bufs[] = {
+        { SO_SNDBUF, "sending" },
+        { SO_RCVBUF, "receiving" },
+    };
+    int count = 0;
+    int i, size;
+    socklen_t optlen;
+
+    if (!test->settings->gso) {
+        count = test->settings->send_mmsg;
+        if (test->settings->burst != 0 && test->settings->burst < count)
+            count = test->settings->burst;
+    }
+    if (!test->settings->gro && !test->settings->skip_rx_copy &&
+        test->settings->recv_mmsg > count)
+        count = test->settings->recv_mmsg;
+    if (count <= 1)
+        return;
+
+    for (i = 0; i < 2; i++) {
+        optlen = sizeof(size);
+        if (getsockopt(s, SOL_SOCKET, bufs[i].opt, &size, &optlen) < 0)
+            continue;
+        if ((int64_t) count * test->settings->blksize > size) {
+            char str[WARN_STR_LEN];
+            snprintf(str, sizeof(str),
+                     "UDP batch of %d x %d bytes > %s socket buffer size %d",
+                     count, test->settings->blksize, bufs[i].name, size);
+            warning(str);
+        }
+    }
+#endif /* HAVE_UDP_MMSG */
+}
+
 #ifdef HAVE_UDP_SEGMENT
 int
 iperf_udp_gso(struct iperf_test *test, int s)
@@ -814,6 +856,7 @@ iperf_udp_accept(struct iperf_test *test)
 		return rc;
 	}
     }
+    iperf_udp_batch_buffercheck(test, s);
 
     if (test->settings->gso)
         iperf_udp_gso(test, s);
@@ -947,6 +990,7 @@ iperf_udp_connect(struct iperf_test *test)
 		return rc;
 	}
     }
+    iperf_udp_batch_buffercheck(test, s);
 
 #if defined(HAVE_SO_MAX_PACING_RATE)
     /* If socket pacing is available and not disabled, try it. */
