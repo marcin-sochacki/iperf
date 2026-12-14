@@ -1361,12 +1361,13 @@ iperf_parse_arguments(struct iperf_test *test, int argc, char **argv)
 #endif /* HAVE_SCTP_H */
 
             case OPT_NUMSTREAMS:
-#if defined(linux) || defined(__FreeBSD__)
+#if defined(linux) || defined(__FreeBSD__) || defined(__QNX__)
                 test->settings->num_ostreams = unit_atoi(optarg);
                 if (i_errno != 0) {
                     return -1;
                 }
                 client_flag = 1;
+                break;
 #else /* linux */
                 i_errno = IEUNIMP;
                 return -1;
